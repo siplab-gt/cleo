@@ -274,6 +274,30 @@ class LightDependentGECI(GECI, LightDependent):
             LightDependent.__post_init__(self)
 
 
+    @staticmethod
+    def brightness_noise_scale(
+        laser_power: float,
+        dwell_time: float,
+        reference_power: float,
+        reference_dwell: float,
+        i_sat: float = 10.0,
+    ) -> float:
+        """Calculate noise scaling relative to reference brightness."""
+        if min(laser_power, dwell_time, reference_power,
+               reference_dwell, i_sat) <= 0:
+            raise ValueError("Power and time parameters must be positive.")
+
+        hill = laser_power**2 / (laser_power**2 + i_sat**2)
+        reference_hill = reference_power**2 / (
+            reference_power**2 + i_sat**2
+        )
+
+        brightness_ratio = (
+            hill * dwell_time / (reference_hill * reference_dwell)
+        )
+
+        return 1.0 / np.sqrt(brightness_ratio)
+
     def compute_hill_raster_noise(
         self,
         laser_power: float,
@@ -364,13 +388,14 @@ class LightDependentGECI(GECI, LightDependent):
 
         t_dwell = active_frame_time * geometric_fraction
 
-        hill_factor = laser_power**2 / (laser_power**2 + i_sat**2)
-        reference_hill = reference_power**2 / (reference_power**2 + i_sat**2)
-
-        brightness_ratio = (hill_factor * t_dwell) / (
-            reference_hill * reference_dwell
+        noise_scale = self.brightness_noise_scale(
+            laser_power=laser_power,
+            dwell_time=t_dwell,
+            reference_power=reference_power,
+            reference_dwell=reference_dwell,
+            i_sat=i_sat,
         )
-        sigma_scaled = self.sigma_noise / np.sqrt(brightness_ratio)
+        sigma_scaled = self.sigma_noise * noise_scale
 
         snr = self.dFF_1AP / sigma_scaled
         noisy_signal = self.dFF_1AP + np.random.normal(0, sigma_scaled)
