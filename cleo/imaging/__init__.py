@@ -1,4 +1,5 @@
 """Contains Scope and sensors for two-photon microscopy"""
+
 from cleo.imaging.scope import Scope, target_neurons_in_plane
 from cleo.imaging.sensors import (
     GECI,
@@ -7,6 +8,7 @@ from cleo.imaging.sensors import (
     DoubExpCalBindingActivation,
     DynamicCalcium,
     ExcitationModel,
+    LightDependentGECI,
     LightExcitation,
     NullBindingActivation,
     NullExcitation,
@@ -22,5 +24,6 @@ from cleo.imaging.sensors import (
     jgcamp7c,
     jgcamp7f,
     jgcamp7s,
+    jrgeco1a,
     ogb_1,
 )

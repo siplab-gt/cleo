@@ -1,16 +1,32 @@
+from cleo.imaging.sensors import NullExcitation
 import pytest
 import quantities as pq
-from brian2 import Network, NeuronGroup, meter, ms, np, um
+from brian2 import (
+    Network,
+    NeuronGroup,
+    StateMonitor,
+    defaultclock,
+    meter,
+    mm2,
+    mwatt,
+    ms,
+    np,
+    um,
+    second,
+)
 
 import cleo
 from cleo.coords import assign_coords_rand_rect_prism, assign_xyz
+from cleo.imaging.scope import Scope, target_neurons_in_plane
 from cleo.imaging import (
-    Scope,
     Sensor,
     # UniformGaussianNoise,
     gcamp6f,
-    target_neurons_in_plane,
 )
+
+from cleo.opto.opsin_library import chr2_4s
+
+opsin = chr2_4s()
 
 
 def test_scope():
@@ -160,5 +176,114 @@ def test_scope_to_neo(regular):
     assert np.all(sig.array_annotations["i_roi"] == np.arange(scope.n))
 
 
+def test_imaging_light_pulse_width_and_power_scale():
+    """Raster scanning is modeled as one wider, dimmer pulse per frame instead of
+    simulating each scan line. Run one scan period and check that:
+
+    1. the light is on for ``scope.dwell_time``
+    2. while on, irradiance is scaled by duty = d_cell / L_fov, so the average
+       light delivered per frame matches a laser that only crosses the soma
+       part of the time.
+    """
+    scope = Scope(focus_depth=200 * um, img_width=500 * um, sensor=gcamp6f())
+    ng = NeuronGroup(
+        100,
+        """dv/dt = (Iopto * ohm - v) / (10*ms) : volt
+    Iopto : amp""",
+        threshold="v > 1*volt",
+        method="euler",
+    )
+    assign_xyz(ng, 0, 0, 0)
+    ng.z[0:40] = 200 * um
+
+    sim = cleo.CLSimulator(Network(ng))
+    opsin = chr2_4s()
+    sim.inject(scope, ng)
+    sim.inject(opsin, ng)
+    scope.inject_imaging_light_for_targets(wavelength=473e-9 * meter)
+    light = scope.imaging_light
+    light.update(1 * mwatt / mm2)
+
+    mon = StateMonitor(opsin.light_agg_ngs[ng.name], "Irr", record=[0])
+    sim.network.add(mon)
+    sim.run((1 / scope.scan_freq) * second)
+
+    irr = mon.Irr[0] / (mwatt / mm2)
+    dt = defaultclock.dt
+    on = irr > 0
+    assert on.any()
+
+    # pulse lasts as long as the dwell time (within one timestep)
+    assert np.isclose(
+        on.sum() * dt / second, scope.dwell_time / second, atol=dt / second
+    )
+
+    # irradiance while on is the unscaled value times duty = d_cell / L_fov
+    syn = list(sim.registry.light_prop_syns.values())[0]
+    unscaled = light.source.Irr0[0] * syn.T[0, 0] * syn.epsilon[0, 0] / (mwatt / mm2)
+    duty = 2 * scope.soma_radius / scope.img_width
+    assert np.isclose(irr.max(), duty * unscaled, rtol=1e-6)
+
+
 if __name__ == "__main__":
     pytest.main(["-s", "--disable-warnings", __file__])
+
+
+def test_fluorescence_noise_variance():
+    """Check that laser power changes variance in generated fluorescence."""
+    ng = NeuronGroup(1, "dv/dt = -v / (10*ms) : 1", threshold="v > 1")
+    assign_xyz(ng, 0, 0, 0)
+    sim = cleo.CLSimulator(Network(ng))
+
+    scope = Scope(
+        sensor=gcamp6f(light_dependent=True),
+        img_width=500 * um,
+        soma_radius=10 * um,
+        laser_power=5.0,
+        frequency=30.0,
+        flyback_time=0.001,
+        reference_power=10.0,
+        reference_dwell=0.001,
+    )
+
+    scope.sensor.exc_model = NullExcitation()
+    scope.sensor.__attrs_post_init__()
+    sim.inject(scope, ng, focus_depth=None, i_targets=[0])
+    scope.inject_sensor_for_targets()
+
+    from cleo.utilities import rng
+    from copy import deepcopy
+
+    samples = {}
+
+    # Keep the underlying fluorescence signal fixed.
+    original_state = deepcopy(rng.bit_generator.state)
+    try:
+        for power in (5.0, 20.0):
+            rng.bit_generator.state = np.random.default_rng(42).bit_generator.state
+            scope.laser_power = power
+            samples[power] = np.array(
+                [scope.get_state()[0] for _ in range(50)]
+            )
+    finally:
+        rng.bit_generator.state = original_state
+
+    variance_low = np.var(samples[5.0], ddof=1)
+    variance_high = np.var(samples[20.0], ddof=1)
+
+    print(f"\nPower 5 variance: {variance_low:.6f}")
+    print(f"Power 20 variance: {variance_high:.6f}")
+    print(f"Variance ratio: {variance_low / variance_high:.3f}")
+
+    assert variance_low > variance_high
+    # Compare measured variance with the Hill model prediction.
+    def hill(power):
+        return power**2 / (power**2 + 10.0**2)
+
+    expected_ratio = hill(20.0) / hill(5.0)
+    measured_ratio = variance_low / variance_high
+
+    print(f"Expected variance ratio: {expected_ratio:.3f}")
+    print(f"Measured variance ratio: {measured_ratio:.3f}")
+
+    assert np.isclose(measured_ratio, expected_ratio, rtol=0.15)
