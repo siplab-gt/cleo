@@ -282,19 +282,21 @@ def _is_irr(q: Quantity) -> bool:
     return q.has_same_dimensions(mwatt / mm2)
 
 
-# CLEAN UP: properties/setters on Light, pointing to light.source Brian variables” and “pulse_freq on light
-# which in turn is property/setter to light.source neurons”.
+def _push_scan_param(light, name, value):
+    src = light.source
+    if name == "pulse_freq":
+        src.scan_period = (1 / value) * second
+    elif name in ("is_pulsed", "pulse_stagger"):
+        setattr(src, name, int(bool(value)))
+
+
 def _sync_scan_param_to_source(instance, attribute, value):
     """attrs on_setattr hook: pushes scan-related changes down to the Brian
     variables on light.source, once this Light has been injected into a sim."""
     sim = instance.sim
     if sim is None or instance not in sim.registry.subgroup_idx_for_light:
-        return value  # not injected yet; nothing to sync
-    src = instance.source
-    if attribute.name == "pulse_freq":
-        src.scan_period = (1 / value) * second
-    elif attribute.name in ("is_pulsed", "pulse_stagger"):
-        setattr(src, attribute.name, int(bool(value)))
+        return value
+    _push_scan_param(instance, attribute.name, value)
     return value
 
 
@@ -354,6 +356,15 @@ class Light(Stimulator):
         Read-only: computed in the light source's Brian equations from the
         scan period, flyback time, and soma/image geometry."""
         return self.source.pulse_width[0]
+
+    def reset(self, **kwargs) -> None:
+        super().reset(**kwargs)
+        # sim.reset() restores Brian variables to their values at the last
+        # injection, which predates later changes to these settings
+        sim = self.sim
+        if sim is not None and self in sim.registry.subgroup_idx_for_light:
+            for name in ("pulse_freq", "is_pulsed", "pulse_stagger"):
+                _push_scan_param(self, name, getattr(self, name))
 
     @coords.validator
     def _check_coords(self, attribute, value):

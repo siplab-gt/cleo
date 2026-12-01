@@ -232,6 +232,7 @@ class Scope(Recorder):
 
     def reset(self, **kwargs) -> None:
         self._init_saved_vars()
+        self._sync_scan_params_to_source()
 
     def target_neurons_in_plane(
         self, ng, focus_depth: Quantity = None, soma_radius: Quantity = None
@@ -527,10 +528,7 @@ class Scope(Recorder):
             self.sim.inject(light, ng)
         self.imaging_light = light
 
-        src = light.source
-        src.img_width = self.img_width
-        src.soma_radius = self.soma_radius
-        src.t_flyback = self.t_flyback
+        self._sync_scan_params_to_source()
 
     @property
     def scan_freq(self) -> float:
@@ -553,3 +551,14 @@ class Scope(Recorder):
                 "Call inject_imaging_light_for_targets() before using scan settings."
             )
         return self.imaging_light
+
+    def _sync_scan_params_to_source(self) -> None:
+        """Writes scope geometry and flyback into the imaging light's Brian
+        source. Also needed after sim.reset(), which restores the source to
+        its state at the last injection."""
+        if self.imaging_light is None:
+            return
+        src = self.imaging_light.source
+        src.img_width = self.img_width
+        src.soma_radius = self.soma_radius
+        src.t_flyback = self.t_flyback

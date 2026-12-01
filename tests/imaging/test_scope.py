@@ -224,5 +224,44 @@ def test_imaging_light_pulse_width_and_power_scale():
     assert np.isclose(irr.max(), duty * unscaled, rtol=1e-6)
 
 
+def test_scan_settings_survive_sim_reset():
+    """Verify that the scope and the Brian light source still agree on scan
+    frequency, flyback, and geometry after ``sim.reset()``, so dwell time stays
+    correct."""
+    scope = Scope(
+        focus_depth=200 * um,
+        img_width=400 * um,
+        t_flyback=2 * ms,
+        sensor=gcamp6f(),
+    )
+    ng = NeuronGroup(
+        100,
+        "dv/dt = -v / (10*ms) : volt",
+        threshold="v > 1*volt",
+        method="euler",
+    )
+    assign_xyz(ng, 0, 0, 0)
+    ng.z[0:40] = 200 * um
+
+    sim = cleo.CLSimulator(Network(ng))
+    sim.inject(scope, ng)
+    scope.inject_imaging_light_for_targets(wavelength=473e-9 * meter)
+    scope.scan_freq = 60  # change after injection, i.e. after the last store
+
+    sim.reset()
+
+    src = scope.imaging_light.source
+    # scope and Brian source agree on frequency
+    assert scope.scan_freq == 60
+    assert np.isclose(src.scan_period[0] / second, 1 / 60)
+    # flyback and geometry were re-applied
+    assert np.isclose(src.t_flyback[0] / ms, 2)
+    assert np.isclose(src.img_width[0] / um, 400)
+    # derived dwell time: (scan period - flyback) * duty, duty = d_cell / L_fov
+    duty = 2 * scope.soma_radius / scope.img_width
+    expected = (1 / 60 * second - 2 * ms) * duty
+    assert np.isclose(scope.dwell_time / second, expected / second)
+
+
 if __name__ == "__main__":
     pytest.main(["-s", "--disable-warnings", __file__])
