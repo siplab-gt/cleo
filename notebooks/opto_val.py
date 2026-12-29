@@ -1,3 +1,5 @@
+import os
+
 from brian2 import (
     Mohm,
     Network,
@@ -75,9 +77,9 @@ def get_Irr0_thres(
     gain_factor,
     precision=1,
     simple_opto=False,
-    target="cython",
+    target=None,
 ):
-    prefs.codegen.target = target
+    prefs.codegen.target = target or os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
     mon = SpikeMonitor(ng, record=False)
 
     assign_coords_rand_rect_prism(

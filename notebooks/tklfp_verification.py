@@ -122,7 +122,8 @@ def _():
     import cleo
     import brian2.only as b2
 
-    b2.prefs.codegen.target = "numpy"
+    import os
+    b2.prefs.codegen.target = os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
     return b2, cleo
 
 

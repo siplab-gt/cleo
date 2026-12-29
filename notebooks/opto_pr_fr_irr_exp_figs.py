@@ -70,7 +70,8 @@ def _():
 
     import cleo
 
-    b2.prefs.codegen.target = "numpy"
+    import os
+    b2.prefs.codegen.target = os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
     b2.defaultclock.dt = 0.2 * b2.ms
     cleo.utilities.style_plots_for_paper()
     return adex, b2, bo, cleo, lif, ms, np, pd, plt, sns

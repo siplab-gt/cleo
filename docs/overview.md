@@ -178,7 +178,8 @@ The {doc}`tutorials/on_off_ctrl`, {doc}`tutorials/PI_ctrl`, and {doc}`tutorials/
 ```{code-cell} python
 :tags: [remove-cell]
 cleo.utilities.style_plots_for_docs()
-b2.prefs.codegen.target = "numpy"
+import os
+b2.prefs.codegen.target = os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
 b2.defaultclock.dt = 0.5 * b2.ms
 cleo.utilities.set_seed(19950923)
 ```

@@ -28,7 +28,8 @@ net2.restore(filename="netstore.pkl")
 # net.__dir__
 import dill
 
-b2.prefs.codegen.target = "numpy"
+import os
+b2.prefs.codegen.target = os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
 ng = b2.NeuronGroup(
     10,
     "dv/dt = -v / (10*ms) : volt \n du/dt = -u / ms : 1",

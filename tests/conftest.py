@@ -1,7 +1,11 @@
+import os
+
 import brian2.only as b2
 import matplotlib
 
-b2.prefs.codegen.target = "numpy"  # to avoid cython overhead for short tests
+# Default codegen target; overridable via --brian-target (see root conftest.py)
+# or the CLEO_BRIAN_TARGET environment variable.
+b2.prefs.codegen.target = os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
 matplotlib.use("Agg")  # to avoid GUI backend
 
 

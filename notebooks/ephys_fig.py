@@ -47,7 +47,7 @@ def _():
 
     # the default cython compilation target isn't worth it for
     # this trivial example
-    b2.prefs.codegen.target = "numpy"
+    b2.prefs.codegen.target = os.environ.get("CLEO_BRIAN_TARGET", "cppyy")
     seed = 18810929
     b2.seed(seed)
     np.random.seed(seed)
